@@ -1,0 +1,14 @@
+step,count,note
+Quarter-hours read,411932,12 yearly Swissgrid files
+Station-days read,22010,5 MeteoSwiss stations
+Timestamp convention,61244,"quarter-hours in the 2025-2026 files stamped at the start of the interval, not the end"
+Clock-change days,23,"12 spring days with 92 quarter-hours and 11 autumn days with 100, all on the expected Sundays"
+Repeated timestamps,44,the repeated hour of each autumn clock change (4 quarter-hours x 11 years)
+Zero or negative quarter-hours,0,none expected
+Quarter-hours more than 50% away from their day's median,0,none expected
+Days built,4291,"2015-01-01 to 2026-09-30, no day missing"
+Historical/recent overlaps,0,historical value kept where both exist
+Missing temperature values,0,all five stations complete
+Missing sunshine values,285,"Lugano only, 2019-02-19 to 2019-11-30; sunshine index uses the four northern stations"
+Days with any cantonal holiday,287,holiday share between 0 and 1
+Bridge days,22,Friday after or Monday before a holiday observed by at least half the cantons
