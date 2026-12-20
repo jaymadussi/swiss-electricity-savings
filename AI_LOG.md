@@ -11,3 +11,4 @@ Running log of every AI tool used and what it was used for (Requirement 5). It b
 | 2026-12-20 | Claude (Anthropic) | Drafted and ran `03_pca_features.ipynb` (station PCA, feature table). Results reviewed by the author | `code/03_pca_features.ipynb` |
 | 2026-12-20 | Claude (Anthropic) | Drafted and ran `04_linear_models.ipynb` (baseline, ridge regressions, year-fold cross-validation, residual checks) and refined the calendar features in 02 after the residual check. Results reviewed by the author | `code/04_linear_models.ipynb`, `code/02_clean.ipynb`, `code/helpers.py` |
 | 2026-12-20 | Claude (Anthropic) | Drafted and ran `05_lstm.ipynb` (LSTM with year-fold cross-validation, seeds, final models). Results reviewed by the author | `code/05_lstm.ipynb` |
+| 2026-12-20 | Claude (Anthropic) | Drafted and ran `06_gaussian_process.ipynb` (GP over time on M2 errors, calibration, winter bands). Results reviewed by the author | `code/06_gaussian_process.ipynb` |

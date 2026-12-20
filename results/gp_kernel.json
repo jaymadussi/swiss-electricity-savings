@@ -1,0 +1,8 @@
+{
+  "short_amplitude_gwh": 2.737724279566138,
+  "short_length_days": 1.5608077069373796,
+  "slow_amplitude_gwh": 1.6900389924225083,
+  "slow_length_days": 402.3879314295443,
+  "noise_sd_gwh": 0.09990268958177058,
+  "log_marginal_likelihood": -5802.414850493231
+}
