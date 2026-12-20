@@ -7,3 +7,6 @@ Running log of every AI tool used and what it was used for (Requirement 5). It b
 | 2026-11 | Claude (Anthropic) | Drafted the first data-loading notebook for the proposal meeting | `code/01_get_data.ipynb` (origin) |
 | 2026-12-11 | Claude (Anthropic) | Reviewed the proposal against the course requirements; drafted the project outline, decision log and validation design, which the author reviewed and adapted | Paper sections 3–4 (design) |
 | 2026-12-20 | Claude (Anthropic) | Drafted the repository skeleton: `helpers.py`, notebook structure, `01_get_data.ipynb`, README, `.gitignore`, `requirements.txt` | `code/`, repository root |
+| 2026-12-20 | Claude (Anthropic) | Drafted and ran `02_clean.ipynb` and the helper functions it uses; found the 2025 change in the Swissgrid timestamp convention. Results reviewed by the author | `code/02_clean.ipynb`, `code/helpers.py` |
+| 2026-12-20 | Claude (Anthropic) | Drafted and ran `03_pca_features.ipynb` (station PCA, feature table). Results reviewed by the author | `code/03_pca_features.ipynb` |
+| 2026-12-20 | Claude (Anthropic) | Drafted and ran `04_linear_models.ipynb` (baseline, ridge regressions, year-fold cross-validation, residual checks) and refined the calendar features in 02 after the residual check. Results reviewed by the author | `code/04_linear_models.ipynb`, `code/02_clean.ipynb`, `code/helpers.py` |

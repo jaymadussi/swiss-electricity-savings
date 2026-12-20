@@ -1,0 +1,6 @@
+,rmse_gwh,mape_pct,bias_pct,winter_total_error_pct
+M0 seasonal average,8.165,3.882,-0.003,0.038
+M1 first version,4.375,2.073,-0.171,-0.088
+"M1 linear, refined calendar",3.952,1.916,-0.174,-0.084
+M2 linear + lags,3.665,1.775,-0.166,-0.088
+"M2, trend switched (sensitivity)",3.644,1.757,-0.099,-0.031

@@ -1,0 +1,38 @@
+{
+  "m1_simple": {
+    "tau_h": 15,
+    "tau_c": 20,
+    "K": 12,
+    "alpha": 0.1,
+    "trend": false,
+    "lags": "none",
+    "calendar": "simple"
+  },
+  "m1": {
+    "tau_h": 14,
+    "tau_c": 20,
+    "K": 12,
+    "alpha": 0.1,
+    "trend": false,
+    "lags": "none",
+    "calendar": "refined"
+  },
+  "m2": {
+    "tau_h": 14,
+    "tau_c": 20,
+    "K": 12,
+    "alpha": 0.1,
+    "trend": false,
+    "calendar": "refined",
+    "lags": "lag1-7"
+  },
+  "m2_trend": {
+    "tau_h": 14,
+    "tau_c": 20,
+    "K": 12,
+    "alpha": 0.1,
+    "trend": true,
+    "calendar": "refined",
+    "lags": "lag1-7"
+  }
+}

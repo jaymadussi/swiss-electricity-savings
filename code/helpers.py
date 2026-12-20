@@ -63,20 +63,32 @@ SG_COLUMN_START = "Summe endverbrauchte Energie"  # end-user consumption column
 
 SWISSGRID_EXTRACT = INTERIM / "swissgrid_enduse_15min.csv.gz"
 WEATHER_EXTRACT = INTERIM / "meteoswiss_daily_by_station.csv"
+DAILY = PROCESSED / "daily.csv"
+
+# Swissgrid timestamp convention, found in notebook 02: files up to 2024 stamp the END
+# of each quarter-hour (first row 00:15, last row 00:00 of the next year); files from
+# 2025 stamp its START (first row 00:00, last row 23:45).
+SG_FIRST_START_STAMPED_YEAR = 2025
+
+# First COVID-19 lockdown: "extraordinary situation" declared by the Federal Council on
+# 16 March 2020; shops, restaurants and schools reopened on 11 May 2020.
+COVID_LOCKDOWN = ("2020-03-16", "2020-05-10")
+
+# Cantons used for the holiday share (the 26 cantons; "Stadt Zurich" is not a canton)
+CANTONS = ["AG", "AI", "AR", "BE", "BL", "BS", "FR", "GE", "GL", "GR", "JU", "LU", "NE",
+           "NW", "OW", "SG", "SH", "SO", "SZ", "TG", "TI", "UR", "VD", "VS", "ZG", "ZH"]
 
 
 # ---------------------------------------------------------------------------
 # Reproducibility
 # ---------------------------------------------------------------------------
 def set_seed(seed: int = SEED) -> None:
-    """Fix the random seeds of Python, NumPy and (if loaded) TensorFlow."""
+    """Fix the random seeds of Python, NumPy and, if the notebook already imported it, TensorFlow."""
+    import sys
     random.seed(seed)
     np.random.seed(seed)
-    try:
-        import tensorflow as tf  # imported only where the LSTM needs it
-        tf.random.set_seed(seed)
-    except ImportError:
-        pass
+    if "tensorflow" in sys.modules:  # only the LSTM notebook imports TensorFlow
+        sys.modules["tensorflow"].random.set_seed(seed)
 
 
 def sha256(path: Path) -> str:
@@ -133,6 +145,149 @@ def read_meteoswiss_file(path: Path) -> pd.DataFrame:
     df["date"] = pd.to_datetime(df["reference_timestamp"], dayfirst=True).dt.normalize()
     df["source_file"] = path.name
     return df
+
+
+def interval_start(sg: pd.DataFrame) -> pd.Series:
+    """Start time of each Swissgrid quarter-hour, whatever convention its source file uses."""
+    year = sg["source_file"].str.extract(r"(\d{4})")[0].astype(int)
+    shift = np.where(year >= SG_FIRST_START_STAMPED_YEAR, 0, 15)
+    return sg["timestamp"] - pd.to_timedelta(shift, unit="min")
+
+
+# ---------------------------------------------------------------------------
+# Periods and winters (the same definitions in every notebook)
+# ---------------------------------------------------------------------------
+def period_of(dates: pd.Series | pd.DatetimeIndex) -> np.ndarray:
+    """training (to 2021), pre_campaign (Jan-Aug 2022), post_campaign (to Mar 2026), provisional (after)."""
+    d = pd.to_datetime(pd.Series(dates))
+    return np.select(
+        [d <= TRAIN_END, d <= PRE_CAMPAIGN_END, d <= MAIN_END],
+        ["training", "pre_campaign", "post_campaign"],
+        default="provisional",
+    )
+
+
+def winter_of(dates: pd.Series | pd.DatetimeIndex) -> pd.Series:
+    """Winter label for October-March days, named by the year it starts ('2022-23'); NaN otherwise."""
+    d = pd.to_datetime(pd.Series(dates)).reset_index(drop=True)
+    start = d.dt.year - (d.dt.month <= 3).astype(int)
+    label = start.astype(str) + "-" + (start + 1).astype(str).str[-2:]
+    return label.where(d.dt.month.isin([10, 11, 12, 1, 2, 3]))
+
+
+# ---------------------------------------------------------------------------
+# Linear counterfactual models (notebooks 04, 06, 07)
+# ---------------------------------------------------------------------------
+FEATURES = PROCESSED / "features.csv"
+WEEKDAY_COLS = ["dow_1", "dow_2", "dow_3", "dow_4", "dow_5", "dow_6"]
+CALENDAR = {
+    # first version: one holiday share for every day type
+    "simple": WEEKDAY_COLS + ["holiday_share", "christmas_break", "covid_lockdown"],
+    # after the residual check in notebook 04: holidays by day type, bridge days
+    "refined": WEEKDAY_COLS + ["holiday_weekday", "holiday_saturday", "bridge_day",
+                               "christmas_break", "covid_lockdown"],
+}
+
+
+def load_features() -> pd.DataFrame:
+    return pd.read_csv(FEATURES, parse_dates=["date"], index_col="date")
+
+
+def fourier(index: pd.DatetimeIndex, K: int) -> pd.DataFrame:
+    """Seasonal terms sin/cos(2 pi k day_of_year / 365.25), k = 1..K."""
+    doy = index.dayofyear.values
+    cols = {}
+    for k in range(1, K + 1):
+        cols[f"sin{k}"] = np.sin(2 * np.pi * k * doy / 365.25)
+        cols[f"cos{k}"] = np.cos(2 * np.pi * k * doy / 365.25)
+    return pd.DataFrame(cols, index=index)
+
+
+def design_matrix(f: pd.DataFrame, spec: dict) -> pd.DataFrame:
+    """Inputs of the linear models, built from weather and calendar only.
+
+    spec keys: tau_h, tau_c (hinge knots, deg C), K (seasonal harmonics), trend (bool),
+    lags ('none' | 'prev3' | 'lag1-7'), north_south (bool), calendar ('simple' | 'refined').
+    """
+    X = pd.DataFrame(index=f.index)
+    X["heat"] = np.maximum(0, spec["tau_h"] - f["temp"])   # heating degrees below the knot
+    X["cool"] = np.maximum(0, f["temp"] - spec["tau_c"])   # cooling degrees above the knot
+    X["sun"] = f["sun"]
+    if spec.get("lags", "none") == "prev3":
+        X["heat_prev3"] = np.maximum(0, spec["tau_h"] - f["temp_prev3"])
+        X["cool_prev3"] = np.maximum(0, f["temp_prev3"] - spec["tau_c"])
+    elif spec.get("lags", "none") == "lag1-7":
+        for k in range(1, 8):
+            X[f"heat_lag{k}"] = np.maximum(0, spec["tau_h"] - f[f"temp_lag{k}"])
+    if spec.get("north_south", False):
+        X["north_south"] = f["north_south"]
+    X = X.join(fourier(f.index, spec["K"]))
+    cols = CALENDAR[spec.get("calendar", "refined")]
+    X[cols] = f[cols]
+    if spec.get("trend", False):
+        X["trend"] = f["trend"]
+    return X
+
+
+def ridge_model(alpha: float):
+    """Standardise the inputs, then ridge regression (Lecture 4)."""
+    from sklearn.linear_model import Ridge
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    return make_pipeline(StandardScaler(), Ridge(alpha=alpha))
+
+
+def fit_predict_linear(f_train, f_pred, spec, target="consumption_gwh"):
+    """Fit the linear model on f_train and predict f_pred; returns (predictions, fitted model)."""
+    model = ridge_model(spec["alpha"]).fit(design_matrix(f_train, spec), f_train[target])
+    return pd.Series(model.predict(design_matrix(f_pred, spec)), index=f_pred.index), model
+
+
+def seasonal_baseline(f_train, f_pred, target="consumption_gwh"):
+    """M0: mean of the training days with the same ISO week and weekday."""
+    def key(d):  # one integer per (ISO week, weekday); week 53 is merged into week 52
+        return d.index.isocalendar().week.clip(upper=52).values.astype(int) * 10 + d.index.dayofweek.values
+
+    means = f_train[target].groupby(key(f_train)).mean()
+    return pd.Series(means.reindex(key(f_pred)).values, index=f_pred.index)
+
+
+def year_folds(index: pd.DatetimeIndex, years=range(2015, 2022)):
+    """Cross-validation by calendar year: train on the other training years, test on one."""
+    for y in years:
+        test = index.year == y
+        train = (~test) & (index.year >= min(years)) & (index.year <= max(years))
+        yield y, train, test
+
+
+def oof_predictions(f_train: pd.DataFrame, fit_predict, years=range(2015, 2022)) -> pd.Series:
+    """Out-of-fold predictions: each training day predicted by a model that never saw its year.
+
+    fit_predict(f_fit, f_pred) -> pd.Series of predictions for f_pred.
+    """
+    oof = pd.Series(np.nan, index=f_train.index)
+    for _, fit, test in year_folds(f_train.index, years):
+        oof[test] = fit_predict(f_train[fit], f_train[test]).values
+    return oof
+
+
+def metrics(actual: pd.Series, pred: pd.Series) -> dict:
+    err = actual - pred
+    winter = actual.index.month.isin([10, 11, 12, 1, 2, 3])
+    return {
+        "rmse_gwh": float(np.sqrt((err ** 2).mean())),
+        "mape_pct": float((err.abs() / actual).mean() * 100),
+        "bias_pct": float(err.sum() / pred.sum() * 100),
+        "winter_total_error_pct": float(err[winter].sum() / pred[winter].sum() * 100),
+    }
+
+
+def acf(x: pd.Series, nlags: int = 14) -> pd.Series:
+    """Sample autocorrelation of a series, lags 1 to nlags."""
+    x = x - x.mean()
+    denom = (x ** 2).sum()
+    return pd.Series([(x.iloc[k:].values * x.iloc[:-k].values).sum() / denom for k in range(1, nlags + 1)],
+                     index=range(1, nlags + 1))
 
 
 # ---------------------------------------------------------------------------
