@@ -1,2 +1,60 @@
-# swiss-electricity-savings
-Were Switzerland's 2022–23 electricity savings real once weather is removed, and did they last? ADA, HEC Lausanne, 2026
+# Did Switzerland's 2022 electricity savings last?
+
+Individual semester project, Advanced Data Analytics, HEC Lausanne, autumn 2026. Author: Jay Madussi.
+
+In August 2022 the Swiss government asked households and companies to save electricity. This project estimates, for each winter from 2022–23 to 2025–26, how far Swiss end-user electricity consumption fell below what weather, the calendar and pre-crisis habits predict. Models trained on 2015–2021 only (linear regression, an LSTM and a Gaussian process) give the counterfactual, and placebo tests on pre-crisis winters show how large a "saving" looks when there was none.
+
+- **Paper:** [`paper/paper.pdf`](paper/paper.pdf)
+- **Video presentation (about 15 minutes):** _link added before submission_
+
+## How to reproduce
+
+The code runs in the course's Nuvolos workspace (Python 3.12) with no other resources. It also runs on a laptop with the same package versions.
+
+1. Clone the repository and install the packages:
+   ```
+   git clone https://github.com/jaymadussi/swiss-electricity-savings.git
+   cd swiss-electricity-savings
+   pip install -r requirements.txt
+   ```
+2. Run the notebooks in `code/` in order, each with **Kernel > Restart Kernel and Run All Cells**:
+
+   | Notebook | What it does | Main output | Time on Nuvolos |
+   | --- | --- | --- | --- |
+   | `01_get_data.ipynb` | Downloads raw data (optional, see below) and writes the extracts | `data/interim/` | under 1 min (5 min with downloads) |
+   | `02_clean.ipynb` | Cleans and builds the daily table | `data/processed/daily.csv` | _to fill_ |
+   | `03_pca_features.ipynb` | Temperature index (PCA) and features | `data/processed/features.csv` | _to fill_ |
+   | `04_linear_models.ipynb` | Baseline M0, linear models M1 and M2 | `results/` | _to fill_ |
+   | `05_lstm.ipynb` | LSTM (M3) | `results/` | _to fill_ |
+   | `06_gaussian_process.ipynb` | Gaussian process (M4) | `results/` | _to fill_ |
+   | `07_counterfactual_checks.ipynb` | Savings per winter, placebo tests, robustness | `results/` | _to fill_ |
+   | `08_figures_tables.ipynb` | Every figure and table in the paper | `figures/`, `results/tables/` | _to fill_ |
+
+   Total running time: _to fill_. Random seeds are fixed in `code/helpers.py`.
+
+3. The figures in `figures/` and the numbers in `results/` are the ones in the paper.
+
+## Data
+
+| Source | Content | Terms |
+| --- | --- | --- |
+| [Swissgrid, Energy Statistic Switzerland](https://www.swissgrid.ch/en/home/operation/grid-data/balance.html), 2015–2026 | 15-minute "Summe endverbrauchte Energie Regelblock Schweiz" (energy drawn by end users at all grid levels) | Published by Swissgrid for the public; liability excluded. Source: Swissgrid AG |
+| [MeteoSwiss open data, SwissMetNet](https://data.geo.admin.ch/browser/index.html#/collections/ch.meteoschweiz.ogd-smn) | Daily mean temperature and sunshine duration, stations Basel, Bern, Geneva, Lugano, Zurich-Fluntern | Open data; source: MeteoSwiss |
+| `holidays` Python package | Swiss national public holidays | Library |
+
+**What is committed and why.** The raw Swissgrid files weigh about 400 MB, and both sources revise their data. The repository therefore holds two small extracts in `data/interim/` with exactly the series the project uses, and `data/raw_manifest.csv` records the size and SHA-256 checksum of every raw file that produced them. Notebooks 02 to 08 read only these extracts. To rebuild them from fresh downloads, set `REFRESH = True` in `01_get_data.ipynb`; the numbers may then differ slightly from the paper because of revisions at the source.
+
+## Repository layout
+
+```
+code/          helpers.py (shared code) and the notebooks, one per stage
+data/interim/  committed extracts of the raw data
+data/processed/ daily table and features
+results/       predictions, metrics and tables
+figures/       every figure in the paper (PDF and PNG)
+paper/         paper.pdf
+```
+
+## Tools and attribution
+
+Generative AI was used for code drafting and editing; every use is listed in [`AI_LOG.md`](AI_LOG.md) and in the paper's appendix. Material from the course is identified where it is used. Code licence: MIT (see `LICENSE`); the data keep their own terms above.
