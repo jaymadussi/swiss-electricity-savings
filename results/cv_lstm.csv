@@ -1,0 +1,9 @@
+years,model,rmse_gwh,mape_pct,bias_pct,winter_total_error_pct
+all years,M2 linear,3.665,1.775,-0.166,-0.088
+all years,LSTM 16 units,5.568,2.077,-0.397,0.035
+all years,LSTM 32 units,4.581,1.886,-0.385,-0.052
+all years,average of M2 and LSTM 32,3.7,1.669,-0.276,-0.07
+without 2020,M2 linear,3.019,1.513,0.27,0.184
+without 2020,LSTM 16 units,3.028,1.539,0.222,0.234
+without 2020,LSTM 32 units,2.916,1.485,0.054,0.049
+without 2020,average of M2 and LSTM 32,2.653,1.344,0.162,0.116
