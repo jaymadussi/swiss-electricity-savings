@@ -293,20 +293,66 @@ def acf(x: pd.Series, nlags: int = 14) -> pd.Series:
 # ---------------------------------------------------------------------------
 # Figures: one style for every figure in the paper
 # ---------------------------------------------------------------------------
+# Colours: a validated categorical palette (blue, orange, aqua in that order), grey for
+# "normal variation", near-black and grey inks for text. Identity is never colour alone:
+# every series is also labelled or distinguished by marker or line style.
+COLORS = {
+    "blue": "#257de0", "orange": "#f47230", "aqua": "#00b894",
+    "ink": "#191919", "ink_quiet": "#666666", "grid": "#e5e5e5", "band": "#d9d9d9",
+}
+FIG_WIDTH = 6.3  # inches: the text width of the SIAM article style
+
+
 def set_plot_style() -> None:
     import matplotlib.pyplot as plt
     plt.rcParams.update({
         "figure.dpi": 110,
         "savefig.dpi": 300,
-        "font.size": 10,
-        "axes.titlesize": 11,
-        "axes.labelsize": 10,
+        "font.size": 9,
+        "axes.titlesize": 10,
+        "axes.titleweight": "bold",
+        "axes.titlelocation": "left",
+        "axes.labelsize": 9,
+        "axes.labelcolor": COLORS["ink"],
+        "axes.edgecolor": COLORS["ink_quiet"],
+        "axes.linewidth": 0.6,
         "axes.spines.top": False,
         "axes.spines.right": False,
         "axes.grid": True,
-        "grid.alpha": 0.3,
+        "axes.axisbelow": True,
+        "grid.color": COLORS["grid"],
+        "grid.linewidth": 0.6,
+        "xtick.color": COLORS["ink_quiet"],
+        "ytick.color": COLORS["ink_quiet"],
+        "xtick.labelcolor": COLORS["ink"],
+        "ytick.labelcolor": COLORS["ink"],
+        "text.color": COLORS["ink"],
         "legend.frameon": False,
+        "legend.fontsize": 8,
+        "lines.linewidth": 1.6,
+        "pdf.fonttype": 42,
     })
+
+
+def latex_table(df: pd.DataFrame, path: Path, caption: str, label: str, fmt: str = "{:.2f}") -> Path:
+    """Write a DataFrame as a plain LaTeX table (no extra package needed) for the paper."""
+    def cell(v):
+        if isinstance(v, (float, np.floating)):
+            return "--" if np.isnan(v) else fmt.format(v)
+        if isinstance(v, (bool, np.bool_)):
+            return "yes" if v else "no"
+        return str(v).replace("%", r"\%").replace("_", r"\_").replace("&", r"\&")
+    cols = [df.index.name or ""] + [str(c) for c in df.columns]
+    lines = [r"\begin{table}[htbp]", r"\centering", r"\small",
+             rf"\caption{{{caption}}}", rf"\label{{{label}}}",
+             r"\begin{tabular}{l" + "r" * df.shape[1] + "}", r"\hline",
+             " & ".join(cell(c) for c in cols) + r" \\", r"\hline"]
+    for idx, row in df.iterrows():
+        lines.append(" & ".join([cell(idx)] + [cell(v) for v in row.values]) + r" \\")
+    lines += [r"\hline", r"\end{tabular}", r"\end{table}"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    return path
 
 
 def save_fig(fig, name: str) -> Path:
