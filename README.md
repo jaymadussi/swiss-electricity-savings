@@ -47,6 +47,7 @@ The code runs in the course's Nuvolos workspace (Python 3.12) with no other reso
 ## Repository layout
 
 ```
+DECISIONS.md   every modelling decision, the alternatives considered and the reason
 code/          helpers.py (shared code) and the notebooks, one per stage
 data/interim/  committed extracts of the raw data
 data/processed/ daily table and features
