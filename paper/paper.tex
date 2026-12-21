@@ -1,9 +1,9 @@
 % Paper for the Advanced Data Analytics project (HEC Lausanne, autumn 2026).
-% Class: SIAM article style (siamart220329.cls from the Overleaf template "Template for SIAM Journals").
+% Class: SIAM article style (siamart171218.cls from the Overleaf template "Template for SIAM Journals").
 % Figures are read from ../figures (repository) or figures/ (Overleaf), and tables from
 % ../results/tables (repository) or tables/ (Overleaf). Every figure and table is produced by
 % code/08_figures_tables.ipynb.
-\documentclass[final]{siamart220329}
+\documentclass[final,onefignum,onetabnum]{siamart171218}
 
 \usepackage[utf8]{inputenc}
 \usepackage{amsmath,amssymb}
@@ -29,7 +29,7 @@
 
 % ---------------------------------------------------------------------------
 \begin{abstract}
-In August 2022 the Swiss government asked households and firms to save energy for the coming winter. Raw consumption figures cannot show whether they did, because the winter of 2022--23 was unusually mild. This paper builds a weather- and calendar-adjusted counterfactual of daily end-user electricity consumption, trained only on 2015--2021, and compares it with what Switzerland actually consumed in the four winters from 2022--23 to 2025--26. A ridge regression with heating and cooling basis functions gives the headline counterfactual, a recurrent neural network tests whether it misses multi-day structure, and a Gaussian process on its errors gives an honest uncertainty band for winter totals. A saving counts as detected only if it exceeds both that band and the largest gap found in six pre-crisis placebo winters, a rule fixed before any post-crisis number was computed. Consumption was 3.1\% below the counterfactual in 2022--23, 3.4\% in 2023--24 and 2.7\% in 2024--25, all detected. In 2025--26 the gap fell to 1.6\%, which can no longer be told apart from normal variation. The saving appears at night as much as in daytime, so rooftop solar does not explain it. It is robust to the choice of model, weather stations and training period, but it is about one point smaller in every winter if the slight decline in consumption before the crisis is assumed to have continued.
+In August 2022 the Swiss government asked households and firms to save energy, but the following winter was unusually mild, so raw consumption figures cannot show whether they did. This paper estimates what Switzerland would have consumed from 2022 onwards had it behaved as in 2015--2021. A ridge regression on weather and calendar gives the counterfactual, a recurrent neural network checks it, and a Gaussian process on its errors gives an honest uncertainty band for winter totals. A saving counts as detected only if it exceeds both that band and every gap found in six pre-crisis placebo winters, a rule fixed in advance. Consumption was 3.1\% below the counterfactual in 2022--23, 3.4\% in 2023--24 and 2.7\% in 2024--25, all detected. In 2025--26 the gap fell to 1.6\%, within normal variation. The saving appears at night as much as in daytime, so rooftop solar does not explain it. It is robust to the choice of model and data, but about one point smaller in every winter if the slight pre-crisis decline in consumption had continued.
 \end{abstract}
 
 \begin{keywords}
@@ -137,10 +137,10 @@ The second question is how wide an honest uncertainty band is. Following Lecture
 \end{equation}
 where the mean function $\mu$ is M2 and $g$ is a Gaussian process over time that describes how M2's errors drift~\cite{rasmussen2006}. The kernel is the sum of three parts, each with a meaning,
 \begin{equation}
-  k(t, t') = \sigma_1^2 \exp\!\left(-\frac{|t - t'|}{\ell_1}\right) + \sigma_2^2 \exp\!\left(-\frac{(t - t')^2}{2\ell_2^2}\right) + \sigma_n^2\, \mathbb{1}[t = t'] .
+  k(t, t') = \sigma_1^2 \exp\!\left(-\frac{|t - t'|}{\ell_1}\right) + \sigma_2^2 \exp\!\left(-\frac{(t - t')^2}{2\ell_2^2}\right) + \sigma_n^2\, \delta_{tt'} .
   \label{eq:kernel}
 \end{equation}
-The first part is a Mat\'ern kernel with $\nu = 1/2$ that describes a short memory, such as a cold spell that M2 gets slightly wrong for several days. The second part is a squared-exponential kernel with a long length scale that describes slow drift, such as a year in which consumption runs above M2. The third part is noise without memory. The five hyperparameters are fitted by maximising the marginal likelihood on M2's errors over 2015--2021, the type-II maximum likelihood of Lecture~10. With 2,557 days, the exact computation involves a 2,557 by 2,557 matrix and remains cheap despite its $O(N^3)$ cost.
+The first part is a Mat\'ern kernel with $\nu = 1/2$ that describes a short memory, such as a cold spell that M2 gets slightly wrong for several days. The second part is a squared-exponential kernel with a long length scale that describes slow drift, such as a year in which consumption runs above M2. The third part is noise without memory, where $\delta_{tt'}$ equals one when $t = t'$ and zero otherwise. The five hyperparameters are fitted by maximising the marginal likelihood on M2's errors over 2015--2021, the type-II maximum likelihood of Lecture~10. With 2,557 days, the exact computation involves a 2,557 by 2,557 matrix and remains cheap despite its $O(N^3)$ cost.
 
 The fitted short memory has an amplitude of 2.7\,GWh per day and a length of 1.6 days. The slow drift has an amplitude of 1.7\,GWh per day, about 1\% of consumption, and a length of 402 days, so whole years run slightly above or below M2. The noise is almost zero once the two memories are accounted for. The uncertainty of a winter total follows from the kernel as the sum of all covariances between the days of the winter. For a winter far from the training data, its standard deviation is about 1.0\% of consumption, which gives a 95\% band of about $\pm 2.0\%$. The Gaussian process could also shift the counterfactual by the drift it infers at the end of 2021, but that correction rests on a year still marked by COVID and would raise the 2022--23 saving by 1.3 points. It is therefore reported as a variant and not used in the headline.
 
