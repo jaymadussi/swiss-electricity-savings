@@ -1,0 +1,9 @@
+cut,group,2022-23,2025-26
+period,"Sep-Dec 2022 (campaign, old tariffs)",2.67,
+period,"Jan-Mar 2023 (campaign, new tariffs)",3.54,
+day type,weekend,2.32,0.61
+day type,working day,3.39,1.95
+temperature,below 0 C,0.63,-2.58
+temperature,0-5 C,3.01,-0.33
+temperature,5-10 C,3.71,3.13
+temperature,above 10 C,2.96,4.54
