@@ -1,0 +1,289 @@
+% Paper for the Advanced Data Analytics project (HEC Lausanne, autumn 2026).
+% Class: SIAM article style (siamart220329.cls from the Overleaf template "Template for SIAM Journals").
+% Figures are read from ../figures (repository) or figures/ (Overleaf), and tables from
+% ../results/tables (repository) or tables/ (Overleaf). Every figure and table is produced by
+% code/08_figures_tables.ipynb.
+\documentclass[final]{siamart220329}
+
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{xurl}
+\setlength{\tabcolsep}{4.5pt}
+
+\graphicspath{{../figures/}{figures/}}
+\newcommand{\inputtable}[1]{\IfFileExists{../results/tables/#1}{\input{../results/tables/#1}}{\input{tables/#1}}}
+
+\newcommand{\TheTitle}{Were Switzerland's Electricity Savings after the 2022 Energy Crisis Real, and Did They Last? A Weather-Adjusted Analysis}
+\newcommand{\TheAuthors}{J. Madussi}
+
+\headers{Weather-adjusted electricity savings in Switzerland}{\TheAuthors}
+
+\title{{\TheTitle}\thanks{Individual project for the course Advanced Data Analytics, HEC Lausanne, autumn 2026. Code and data are available at \url{https://github.com/jaymadussi/swiss-electricity-savings}.}}
+
+\author{Jay Madussi\thanks{MSc in Management (Business Analytics), Faculty of Business and Economics (HEC), University of Lausanne, Switzerland.}}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------------
+\begin{abstract}
+In August 2022 the Swiss government asked households and firms to save energy for the coming winter. Raw consumption figures cannot show whether they did, because the winter of 2022--23 was unusually mild. This paper builds a weather- and calendar-adjusted counterfactual of daily end-user electricity consumption, trained only on 2015--2021, and compares it with what Switzerland actually consumed in the four winters from 2022--23 to 2025--26. A ridge regression with heating and cooling basis functions gives the headline counterfactual, a recurrent neural network tests whether it misses multi-day structure, and a Gaussian process on its errors gives an honest uncertainty band for winter totals. A saving counts as detected only if it exceeds both that band and the largest gap found in six pre-crisis placebo winters, a rule fixed before any post-crisis number was computed. Consumption was 3.1\% below the counterfactual in 2022--23, 3.4\% in 2023--24 and 2.7\% in 2024--25, all detected. In 2025--26 the gap fell to 1.6\%, which can no longer be told apart from normal variation. The saving appears at night as much as in daytime, so rooftop solar does not explain it. It is robust to the choice of model, weather stations and training period, but it is about one point smaller in every winter if the slight decline in consumption before the crisis is assumed to have continued.
+\end{abstract}
+
+\begin{keywords}
+energy crisis, electricity demand, counterfactual, weather adjustment, ridge regression, LSTM, Gaussian process, placebo test
+\end{keywords}
+
+% ---------------------------------------------------------------------------
+\section{Introduction}
+\label{sec:intro}
+
+In 2022 the reduction of Russian gas deliveries to Europe raised energy prices and the risk of shortages across the continent. Switzerland imports all of its gas and usually imports electricity in winter, so the Federal Council prepared for a possible shortage. On 31 August 2022 it launched a national saving campaign under the slogan ``Energy is scarce. Let's not waste it'' \cite{bundesrat2022}. The campaign gave households and firms simple advice and relied on voluntary action. It set a voluntary target of 15\% for gas but none for electricity at its launch, although the Swiss Federal Office of Energy (SFOE) estimated that voluntary measures could save around 10\% of electricity \cite{srf2022}. At the same time, the regulator ElCom announced that household electricity tariffs would rise by about 27\% on average in January 2023 \cite{swissinfo2022}.
+
+Whether Switzerland actually saved electricity is harder to answer than it looks. Consumption depends strongly on temperature, and the winter half-year from October 2022 to March 2023 was the second warmest on record, 1.8\,$^\circ$C above the 1991--2020 norm \cite{meteoswiss2023}. A mild winter lowers consumption without any change in behaviour, so a comparison with the previous winter mixes weather and saving. Figure~\ref{fig:daily} shows the size of the problem. Daily consumption swings by about 40\% between winter and summer, while the saving the government hoped for was a few percent.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{f1_daily_consumption}
+  \caption{Daily end-user electricity consumption in Switzerland, 2015 to March 2026, with its 30-day average. The seasonal cycle is about ten times larger than the saving the campaign aimed for, so the weather must be removed before any saving can be seen.}
+  \label{fig:daily}
+\end{figure}
+
+This paper removes the weather by building a counterfactual, which is an estimate of what Switzerland would have consumed in each day after August 2022 had it behaved as it did before the crisis. The counterfactual is learned from 2015--2021 only and is driven by the weather and the calendar of the day being predicted. The saving is the gap between this counterfactual and actual consumption, summed over each winter. The analysis adds three things to what is already known. First, it covers four winters, up to March 2026, and can therefore say whether the saving lasted. Second, it judges each winter with a decision rule fixed in advance and calibrated on winters in which nothing happened, so that a saving is not claimed where normal variation could produce it. Third, it separates a change in behaviour from the growth of rooftop solar panels, which also lowers the consumption measured by the grid.
+
+Section~\ref{sec:question} states the research question and places it in the literature. Section~\ref{sec:method} describes the models and the decision rule, and Section~\ref{sec:data} describes the data and how they were cleaned. Section~\ref{sec:implementation} explains how the analysis is implemented and reproduced. Section~\ref{sec:results} presents the results, and Section~\ref{sec:conclusion} concludes.
+
+% ---------------------------------------------------------------------------
+\section{Research question and literature}
+\label{sec:question}
+
+\subsection{The question}
+The research question is whether Switzerland's electricity savings after the 2022 energy crisis were real once the weather is removed, and whether they persisted. Both parts need a precise meaning before any data are examined.
+
+A saving is \emph{real} in a given winter if actual consumption lies below the weather- and calendar-adjusted counterfactual by more than the counterfactual's own error could explain. That error is measured in two independent ways, by a model of the counterfactual's uncertainty and by the gaps observed in pre-crisis winters when there was no campaign. Section~\ref{sec:rule} gives the rule. A saving \emph{persisted} if it is still detected in later winters. Winters run from October to March, because the campaign targeted the winter and because rooftop solar, which would bias a summer comparison, produces little in winter.
+
+The design measures a saving relative to pre-crisis behaviour. It does not, on its own, attribute that saving to the campaign. The campaign, higher prices, media coverage of a possible shortage and changes in industrial activity all happened at the same time, and national data cannot separate them. Section~\ref{sec:where} nevertheless looks at when and where the saving appears, which gives some indication of its sources.
+
+\subsection{Literature}
+Weather-normalised electricity demand has a long tradition. Valor, Meneu and Caselles~\cite{valor2001} relate daily electricity load in Spain to a population-weighted temperature index and show a non-linear response, with consumption rising both in cold and in hot weather. Heating and cooling degree-days, which are hinge functions of temperature, are the standard way to capture this shape, and they are a special case of the linear basis function models taught in the course~\cite{bishop2006}.
+
+Counterfactual estimates of energy savings during the 2022 crisis are recent. Ruhnau et al.~\cite{ruhnau2023} estimate a temperature-adjusted baseline of German gas consumption with a multiple regression and find that consumption in the second half of 2022 was 23\% below it. For Swiss electricity, Mari et al.~\cite{mari2025} scale streamed smart-meter load curves to a national estimate, adjust them for weather, the calendar and global trends with generalised additive models, and find a reduction of about 4.8\% in winter 2022--23. The Federal Council reported savings of about 1,250\,GWh between October 2022 and March 2023, which it described as about 40\% of its goal \cite{swissinfo2023}. Both Swiss estimates concern the first winter only.
+
+Two methodological strands from outside energy shape the design. Synthetic control studies~\cite{abadie2010} judge an estimated effect against placebo effects, computed where no intervention took place, and the placebo winters used here follow the same logic in time rather than across regions. Roberts et al.~\cite{roberts2017} show that cross-validation with random folds underestimates prediction error when observations are dependent, and they recommend blocked folds. Daily consumption is strongly autocorrelated, so the folds here are calendar years.
+
+This paper therefore contributes a national, grid-based estimate that extends to four winters, an explicit test of persistence, an uncertainty band that accounts for correlated errors, and a check against rooftop solar.
+
+% ---------------------------------------------------------------------------
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Counterfactual and saving}
+Let $y_t$ be the end-user electricity consumption on day $t$, in GWh, and let $x_t$ hold the weather and calendar of that day and of the seven days before. A model $f$ is fitted on 2015--2021 and predicts the counterfactual $\hat y_t = f(x_t)$ for every later day. No input carries information about consumption after 2021, so the saving cannot leak into the counterfactual. The saving of winter $w$ is
+\begin{equation}
+  S_w = \frac{\sum_{t \in w} \hat y_t - \sum_{t \in w} y_t}{\sum_{t \in w} \hat y_t},
+  \label{eq:saving}
+\end{equation}
+in percent of predicted consumption. Positive values mean that Switzerland consumed less than predicted.
+
+The key assumption is that the relation between weather, calendar and consumption seen in 2015--2021 would have continued without the crisis. It cannot be tested after 2022, but it can be tested before. The placebo winters, the pre-campaign window, the forward test and the trend variant of Section~\ref{sec:validity} all probe it.
+
+The models are introduced one at a time. Each one is brought in because the previous one showed a limit, and all are compared with the same cross-validation.
+
+\subsection{Cross-validation by calendar year}
+Lecture~4 of the course tunes model complexity by $k$-fold cross-validation with random folds. Here random folds would leak information, because consumption today is almost the same as yesterday, and a model tested on a random day would already have seen its neighbours~\cite{roberts2017}. Each fold is therefore one calendar year. The model is fitted on six of the seven years 2015--2021 and tested on the seventh, seven times over. Every day of 2015--2021 thus receives an out-of-fold prediction from a model that never saw its year. Models are compared on the root mean squared error (RMSE) in GWh per day, the mean absolute percentage error (MAPE) and the error on winter totals, which is the scale on which the saving is measured.
+
+\subsection{M0, a seasonal baseline}
+M0 predicts each day as the average consumption of the training days with the same week of the year and the same day of the week. It knows the calendar but not the weather, and it sets the floor that every other model must beat.
+
+\subsection{M1 and M2, linear regression with basis functions}
+Figure~\ref{fig:temp} shows how consumption responds to temperature on working days. It falls steeply as the temperature rises up to about 14\,$^\circ$C, is flat in a comfort zone, and rises slightly above 20\,$^\circ$C as air conditioning switches on. A straight line in temperature cannot follow this shape, so temperature enters through two hinge basis functions, a heating term $\max(0, \tau_h - T_t)$ and a cooling term $\max(0, T_t - \tau_c)$, where $T_t$ is the temperature index of Section~\ref{sec:pca} and $\tau_h$ and $\tau_c$ are knots. Model M1 is
+\begin{multline}
+  y_t = \beta_0 + \beta_h \max(0, \tau_h - T_t) + \beta_c \max(0, T_t - \tau_c) + \beta_s s_t \\
+  + \sum_{k=1}^{K} \bigl[a_k \sin(2\pi k d_t/365.25) + b_k \cos(2\pi k d_t/365.25)\bigr]
+  + \gamma^\top c_t + \varepsilon_t ,
+  \label{eq:m1}
+\end{multline}
+where $s_t$ is the sunshine index, $d_t$ is the day of the year and $c_t$ holds the calendar (day of the week, public holidays, bridge days, the Christmas break and the COVID lockdown). The $K$ pairs of sine and cosine terms capture the seasonal shape that temperature does not explain, such as daylight and school or industrial calendars.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{f2_temperature_response}
+  \caption{Daily consumption against the temperature index on working days, 2015--2021. The dashed lines mark the heating and cooling knots ($\tau_h = 14\,^\circ$C and $\tau_c = 20\,^\circ$C) chosen by cross-validation.}
+  \label{fig:temp}
+\end{figure}
+
+Buildings store heat, so a cold day after a mild week needs less heating than a cold day after a cold week. Model M2 adds to M1 the heating hinges of the seven previous days, $\sum_{l=1}^{7} \delta_l \max(0, \tau_h - T_{t-l})$. Both models are fitted by ridge regression on standardised inputs, which minimises $\lVert y - X\beta \rVert^2 + \lambda \lVert \beta \rVert^2$ and keeps the many correlated seasonal and lag terms stable~\cite{hastie2009}. The knots, the number of harmonics $K$, the penalty $\lambda$ and the presence of a linear trend are chosen together by cross-validation over a grid of 648 combinations, a direct application of the course's treatment of model complexity. The selected model has $\tau_h = 14\,^\circ$C, $\tau_c = 20\,^\circ$C, $K = 12$ and $\lambda = 0.1$, and it has no trend.
+
+Least squares is the maximum-likelihood estimator when the errors are independent and Gaussian. Figure~\ref{fig:acf} shows that this assumption fails. The out-of-fold errors of M2 have an autocorrelation of 0.72 at a lag of one day and remain above 0.3 for a month. When the model is wrong today, it tends to be wrong in the same direction for weeks, probably because of slow factors that the inputs do not contain, such as economic activity. This matters for the question. A confidence band built on independent errors would be far too narrow for a winter total, and a seemingly significant saving could be an artefact. The two remaining models respond to this finding.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{f4_error_autocorrelation}
+  \caption{Autocorrelation of M2's out-of-fold errors on 2015--2021. The grey band is the range expected if the errors were independent, and the line is the correlation implied by the Gaussian process kernel of Section~\ref{sec:gp}. Errors remain correlated for weeks, so uncertainty must be assessed on winter totals and not day by day.}
+  \label{fig:acf}
+\end{figure}
+
+\subsection{M3, a recurrent neural network}
+The first question is whether a model that reads the recent past as a sequence can learn what M2 misses. M3 is a long short-term memory (LSTM) network~\cite{hochreiter1997}, the recurrent architecture of Lecture~8. To predict day $t$, it reads days $t-7$ to $t$, each described by the same 37 weather and calendar inputs as M2. It does not see past consumption. The network has one LSTM layer of 32 units, dropout of 20\%~\cite{srivastava2014} and a linear output, and it is trained with the Adam optimiser~\cite{kingma2015} on the mean squared error. Following Lecture~7, training stops when the error on a held-out validation year has not improved for 20 epochs. Inside each cross-validation fold, that validation year is the latest training year, so the test year is never used to decide when to stop. Two sizes, 16 and 32 units, are compared, and every setting is trained with three random seeds whose predictions are averaged. The final network is trained on all of 2015--2021 for 39 epochs, the median that early stopping chose in cross-validation, with five seeds.
+
+\subsection{M4, a Gaussian process on M2's errors}
+\label{sec:gp}
+The second question is how wide an honest uncertainty band is. Following Lecture~10, consumption is modelled as
+\begin{equation}
+  y_t = \mu(x_t) + g(t) + \varepsilon_t, \qquad g \sim \mathcal{GP}\bigl(0, k(t, t')\bigr),
+  \label{eq:gp}
+\end{equation}
+where the mean function $\mu$ is M2 and $g$ is a Gaussian process over time that describes how M2's errors drift~\cite{rasmussen2006}. The kernel is the sum of three parts, each with a meaning,
+\begin{equation}
+  k(t, t') = \sigma_1^2 \exp\!\left(-\frac{|t - t'|}{\ell_1}\right) + \sigma_2^2 \exp\!\left(-\frac{(t - t')^2}{2\ell_2^2}\right) + \sigma_n^2\, \mathbb{1}[t = t'] .
+  \label{eq:kernel}
+\end{equation}
+The first part is a Mat\'ern kernel with $\nu = 1/2$ that describes a short memory, such as a cold spell that M2 gets slightly wrong for several days. The second part is a squared-exponential kernel with a long length scale that describes slow drift, such as a year in which consumption runs above M2. The third part is noise without memory. The five hyperparameters are fitted by maximising the marginal likelihood on M2's errors over 2015--2021, the type-II maximum likelihood of Lecture~10. With 2,557 days, the exact computation involves a 2,557 by 2,557 matrix and remains cheap despite its $O(N^3)$ cost.
+
+The fitted short memory has an amplitude of 2.7\,GWh per day and a length of 1.6 days. The slow drift has an amplitude of 1.7\,GWh per day, about 1\% of consumption, and a length of 402 days, so whole years run slightly above or below M2. The noise is almost zero once the two memories are accounted for. The uncertainty of a winter total follows from the kernel as the sum of all covariances between the days of the winter. For a winter far from the training data, its standard deviation is about 1.0\% of consumption, which gives a 95\% band of about $\pm 2.0\%$. The Gaussian process could also shift the counterfactual by the drift it infers at the end of 2021, but that correction rests on a year still marked by COVID and would raise the 2022--23 saving by 1.3 points. It is therefore reported as a variant and not used in the headline.
+
+\subsection{Decision rule}
+\label{sec:rule}
+The rule was written before any number after 2021 was computed. M2 gives the headline counterfactual. A saving is \emph{detected} in winter $w$ when $S_w$ exceeds both
+\begin{enumerate}
+  \item the half-width of the Gaussian process's 95\% band for that winter's total, about 2.0\%, and
+  \item the largest gap that M2 produced in a placebo winter, 1.74\%.
+\end{enumerate}
+Otherwise the result is reported as ``no saving detectable in national data'', together with its size. The two thresholds come from different methods. The first comes from a model of the errors, and the second from what actually happened in winters without a campaign. Requiring both protects against a band that is too narrow.
+
+\subsection{Validity checks}
+\label{sec:validity}
+\begin{itemize}
+  \item \textbf{Placebo winters.} The six complete winters from 2015--16 to 2020--21 are evaluated with out-of-fold predictions, so each comes from a model that never saw its year. There was no campaign, so their gaps show how large a ``saving'' looks when there is none~\cite{abadie2010}.
+  \item \textbf{Pre-campaign window.} The models never saw 2022. If consumption were already below the counterfactual from January to August 2022, something other than the campaign would have moved it.
+  \item \textbf{Forward test.} M2 is trained on 2015--2017 only and evaluated one to three years ahead, which mimics the extrapolation used for the later winters.
+  \item \textbf{Night-time check.} Rooftop solar panels produce nothing at night. The same model is fitted to consumption between 22:00 and 06:00, with its own placebo winters, to check whether the saving is solar power used on site.
+  \item \textbf{Sensitivity.} The analysis is repeated without the Lugano station, with the COVID months dropped instead of modelled, with training ending in 2019 and with a linear trend.
+\end{itemize}
+
+\subsection{Methods considered and not used}
+Regression trees and $k$-nearest neighbours (Lecture~6) were not used for the counterfactual, because they cannot predict outside the range of their training data, and a record warm winter lies partly outside it. Clustering (Lecture~12) and reinforcement learning (Lecture~13) have no role in estimating a counterfactual. Principal component analysis (Lecture~11) is used to build the weather inputs and is described with the data.
+
+% ---------------------------------------------------------------------------
+\section{Data: source and cleaning}
+\label{sec:data}
+
+\subsection{Sources}
+Electricity consumption comes from Swissgrid's yearly ``Energy Statistic Switzerland'' files for 2015 to 2026~\cite{swissgrid}. The series used is the total energy consumed by end users in the Swiss control area, at every grid level, in quarter-hours. It excludes pumped-storage pumping, the power plants' own use and grid losses. Swissgrid publishes provisional figures that become final after about six months, so the analysis ends in March 2026, with 411,932 quarter-hours in total. Weather comes from MeteoSwiss's open data~\cite{meteoswissdata}, which provide the daily mean temperature and the sunshine duration at five stations, Basel-Binningen, Bern-Zollikofen, Gen\`eve-Cointrin, Lugano and Z\"urich-Fluntern, from December 2014 so that the lags exist on 1 January 2015. Notebook 01 downloads the raw files, records their checksums, and writes two small extracts that are committed to the repository, because Swissgrid revises its files and changes its links.
+
+\subsection{Cleaning}
+Each cleaning step is counted and logged, and the main ones are the following.
+\begin{itemize}
+  \item \textbf{Timestamp convention.} Up to the 2024 file, each quarter-hour is stamped at its end, while from the 2025 file it is stamped at its start. Applying a single rule would place 97 quarter-hours on 31 December 2024. With the correct rule for each file, every day has the expected number of quarter-hours.
+  \item \textbf{Clock changes.} The 23 clock-change days have 92 quarter-hours in spring and 100 in autumn. Daily totals are scaled to a 24-hour equivalent, since otherwise every autumn change would look 4\% above normal for reasons unrelated to behaviour.
+  \item \textbf{Range check.} No quarter-hour is zero or negative, and none lies more than 50\% from the median of its day.
+  \item \textbf{Weather.} Temperature is complete at all five stations. Sunshine at Lugano is missing for 285 consecutive days in 2019, so the sunshine index uses the four stations north of the Alps.
+  \item \textbf{Calendar.} Public holidays are set by the cantons, so a national holiday flag would be too crude. The holiday share is the fraction of the 26 cantons for which a date is a holiday, and it is split into working days and Saturdays because a holiday on a Sunday changes little. Bridge days, the Christmas break from 23 December to 2 January and the COVID lockdown from 16 March to 10 May 2020 are also flagged.
+\end{itemize}
+The result is a table of 4,291 days without a gap. As a check, the 2022 total of the cleaned series is 55.5\,TWh against 57.0\,TWh in the SFOE statistics, which use a slightly broader measure, and both fell by about 2\% from 2021 (2.4\% here and 1.9\% for the SFOE)~\cite{sfoe2023}.
+
+\subsection{Temperature index from principal components}
+\label{sec:pca}
+The five temperature series could enter the models separately, but they are highly correlated. Principal component analysis (Lecture~11) on the standardised temperatures shows that the first component keeps 97.5\% of the variance and loads almost equally on every station (Figure~\ref{fig:pca}). With the lecture's 95\% rule, one component is enough, and up to scale it is the plain average of the five stations. This figure is inflated by the common seasonal cycle, so the analysis is repeated on daily anomalies, which are deviations from each station's usual value for that calendar day. The first component then keeps 86.8\% of the variance, and a second component (9.6\%) sets Lugano against the stations north of the Alps. The temperature index is therefore the average of the five stations, and the north--south component is tested as an extra input in cross-validation. It does not lower the error, so it is not used, since explained variance is not the same as predictive value.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\textwidth]{f3_pca_stations}
+  \caption{Principal component analysis of the five stations' temperatures. On the left, the share of variance of each component for raw temperatures and daily anomalies. On the right, the loadings on the anomalies, with the second component separating Lugano (LUG) from the stations north of the Alps.}
+  \label{fig:pca}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Implementation}
+\label{sec:implementation}
+
+The analysis is written in Python 3.12 with pandas, NumPy, scikit-learn for ridge regression and the Gaussian process, TensorFlow with Keras for the LSTM, and matplotlib for the figures. It is organised in eight notebooks, one per stage, namely data download, cleaning, principal components and features, linear models, LSTM, Gaussian process, counterfactual checks, and figures and tables. Code used in more than one notebook lives in a single module, \texttt{helpers.py}. Every number, figure and table in this paper is produced by these notebooks from the committed extracts. A decision log in the repository lists each modelling choice, the alternatives considered and the reason.
+
+The reference platform is the course's Nuvolos workspace, with one virtual processor and 4\,GB of memory. A full run from a fresh kernel takes about 14 minutes, of which 11 minutes are spent training the LSTM. Random seeds are fixed, the LSTM uses one thread and deterministic operations, and two consecutive runs on Nuvolos give identical results. On another processor, every result is identical except the LSTM, whose savings move by about 0.2 points because floating-point operations are executed in a different order. This is one reason why M2, which gives the same result everywhere, provides the headline.
+
+Table~\ref{tab:models} compares the models out of fold. Each step lowers the error. Weather and calendar (M1) halve the error of the seasonal baseline, refining the calendar removes most of the largest errors, which fell on holidays and bridge days, and the previous days' temperatures (M2) lower the RMSE to 3.67\,GWh per day, a MAPE of 1.8\%. Winter totals are predicted to within 0.1\% on average. The LSTM fails badly in 2020, when it meets a lockdown that it never saw in training, because the indicator is zero in every other year. A linear model with one coefficient per input degrades more gracefully. Without 2020, the LSTM is about 5\% more accurate than M2 and beats it in five of the six normal years, and the average of the two is better still. This shows that M2 leaves some non-linear structure behind. M2 nevertheless provides the headline, because its coefficients can be read, it does not depend on a random seed or a processor, and the Gaussian process band is built on it. The LSTM and the average are carried forward as robustness checks. The failure in 2020 does not affect the counterfactual after 2022, because the final LSTM is trained on all of 2015--2021 and has seen the lockdown.
+
+\inputtable{t1_model_comparison.tex}
+
+% ---------------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\subsection{The saving per winter}
+Figure~\ref{fig:savings} and Table~\ref{tab:savings} give the answer to the research question. In the six placebo winters, M2's gap ranges from $-0.7\%$ to $+1.7\%$, which is the normal variation of the counterfactual when nothing happened. After the crisis, consumption was 3.1\% below the counterfactual in 2022--23, about 945\,GWh over the winter. The gap rose to 3.4\% in 2023--24 and fell to 2.7\% in 2024--25. All three winters clear both thresholds, so a saving is detected in each of them. In 2025--26 the gap was 1.6\%, below both thresholds, and the saving can no longer be told apart from normal variation. The saving was therefore real and lasted, staying roughly level for two winters and then fading.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{f5_saving_per_winter}
+  \caption{Saving per winter against the M2 counterfactual, with the 95\% Gaussian process band. Grey points are placebo winters without a campaign, and the shaded area is the range of normal variation ($\pm 2.0\%$). The first three post-crisis winters lie above it, and 2025--26 falls back inside. Orange diamonds show the cautious variant with a pre-crisis trend.}
+  \label{fig:savings}
+\end{figure}
+
+\inputtable{t2_saving_per_winter.tex}
+
+The answer does not depend on the choice of model. The LSTM gives 3.5\%, 3.5\%, 2.3\% and 1.3\%, and the average of the two models gives 3.3\%, 3.5\%, 2.5\% and 1.5\%, always within half a point of M2. The Gaussian process's mean correction would raise the first winter to 4.4\%, which is why it was kept out of the headline.
+
+The estimate for 2022--23 is lower than the 4.8\% of Mari et al.~\cite{mari2025} and the 1,250\,GWh reported by the government~\cite{swissinfo2023}. The direction and the order of magnitude agree. An exact match is not expected, because the data differ (a national grid series here and a scaled sample of smart meters there), the adjustment methods differ, and the cautious variant below shows how much the result depends on assumptions about the pre-crisis trend.
+
+\subsection{When the saving began}
+Over January to August 2022 as a whole, consumption was 0.4\% above the counterfactual, so there was no saving before the campaign. Figure~\ref{fig:monthly} shows the monthly gap. It is negative in early 2022, turns positive in June and reaches 2.7\% in September. Part of the change therefore came before the campaign, in months when energy prices and the risk of a shortage were in the news, and the campaign arrived while the saving was building. In the training years without 2020, 95\% of the monthly gaps lie between $-2.1\%$ and $+1.6\%$. After the campaign, 37 of the 43 months lie above that range, and by the winter of 2025--26 half of the winter months have fallen back inside it.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{f6_monthly_gap}
+  \caption{Monthly gap between the counterfactual and actual consumption. Before 2022 the gaps are out of fold and stay inside the grey range of normal months, apart from the COVID spring of 2020. From mid-2022 most months lie above it. The summer peaks grow every year and are mostly rooftop solar (Figure~\ref{fig:nightday}).}
+  \label{fig:monthly}
+\end{figure}
+
+\subsection{Not rooftop solar}
+Electricity produced by rooftop panels and used on site never passes Swissgrid's meters, so the growth of solar power could look like a saving. At night the panels produce nothing. Fitted to night-time consumption, the same model gives savings of 3.0\%, 3.2\%, 2.6\% and 1.8\% in the four winters, almost the same as the whole-day figures, and all four lie above the night-time placebo range of at most 1.5\%. Rooftop solar therefore cannot explain the winter saving, which reflects lower use of electricity.
+
+Figure~\ref{fig:nightday} compares night and daytime gaps by season. In winter the two are almost equal in every year. In summer the daytime gap exceeds the night gap by 2.4 to 4.1 points and grows every year, from 6.4\% in 2023 to 8.3\% in 2025. This is the fingerprint of on-site solar power, which grows with the number of panels installed. It confirms that an annual figure would overstate the saving, and that the focus on winters keeps solar out of the answer. The night-time gap of about 4\% in summer also suggests a real saving outside winter, which this paper does not test formally.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{f7_night_day}
+  \caption{Gap between counterfactual and actual consumption at night (22:00--06:00) and in daytime (06:00--22:00), by season. In winter the two are equal, so the saving is behaviour. In summer the daytime gap is larger and grows every year, which is the signature of rooftop solar.}
+  \label{fig:nightday}
+\end{figure}
+
+\subsection{Where the saving shows up}
+\label{sec:where}
+Table~\ref{tab:patterns} cuts the gap in three ways. These cuts describe the data and are not formal tests. First, the saving was already 2.7\% from September to December 2022, before the tariff increase, and 3.5\% from January to March 2023, after it. Most of the saving therefore came before higher prices reached households. Second, the saving is larger on working days (3.4\%) than at weekends (2.3\%), which points to businesses and public services as well as households. Third, in 2022--23 the saving is smallest on the coldest days, when heating is a necessity, and largest in mild weather. By 2025--26, consumption on days below 0\,$^\circ$C is 2.6\% \emph{above} the counterfactual, while a saving of 3 to 4.5\% remains on mild days. One explanation consistent with this pattern, which is not tested here, is the spread of heat pumps. More electric heating makes consumption more sensitive to cold than it was in 2015--2021, and it would hide part of a lasting saving in the winter total.
+
+\inputtable{t4_patterns.tex}
+
+\subsection{Robustness and the role of the trend}
+Table~\ref{tab:sensitivity} repeats the analysis under alternative choices. Leaving out Lugano, handling COVID differently or ending the training in 2019 moves the savings by at most 0.2 points. The forward test supports the 2\% threshold, since M2 trained on 2015--2017 produces false savings of 0.1\%, 1.9\% and 1.0\% one, two and three years ahead. It also warns that the 1.6\% of 2025--26, four years beyond the training data, lies within what extrapolation error alone can produce.
+
+\inputtable{t3_sensitivity.tex}
+
+One choice matters. Consumption declined slightly between 2015 and 2021, by about 0.35\,GWh per day per year, probably because of efficiency gains. Cross-validation cannot decide whether to include this trend, because the two versions of M2 differ in error by less than 1\%. Carried four years beyond the data, however, the trend lowers the counterfactual by about 1.6\%. With the trend, every saving is about one point smaller, 2.2\%, 2.3\%, 1.4\% and 0.1\%, and only the first two winters remain detected. The trend survives when the COVID months are dropped and when training ends in 2019, so it is not an artefact of the pandemic. The headline omits it, because a slope estimated from seven years is a weak basis for a four-year extrapolation, but the cautious variant is reported throughout.
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+Once weather and the calendar are removed, Swiss electricity consumption was about 3\% lower than pre-crisis behaviour predicts in the winters of 2022--23 and 2023--24, and 2.7\% lower in 2024--25. These savings exceed both the uncertainty of the counterfactual and every gap observed in pre-crisis winters, so they were real. They lasted beyond the first winter but faded, and by 2025--26 the remaining gap of 1.6\% can no longer be distinguished from normal variation. The saving appears at night as much as in daytime, so it reflects lower use and not rooftop solar. It began in the summer of 2022, before the campaign, and it is larger on working days than at weekends.
+
+The conclusion is robust to the model, the weather stations, the treatment of COVID and the training period. It depends on one assumption, namely whether the slight pre-crisis decline in consumption would have continued. If it had, the savings are about one point smaller and are detected only in the first two winters. A saving of 2 to 3.5\% in the first two winters is therefore the finding that survives every choice made here.
+
+The study has four main limitations. First, it measures a saving relative to pre-crisis behaviour and cannot attribute it to the campaign, to prices or to economic activity. Second, the placebo threshold rests on only six winters, which is why it is combined with the Gaussian process band and checked by the forward test. Third, the temperature index weights the five stations equally, while a population-weighted index~\cite{valor2001} would follow consumption more closely. Fourth, heat pumps, electric cars and solar panels have changed consumption since 2021, and the pattern on cold days suggests that this change may already hide part of a lasting saving. Further work could use cantonal or sectoral consumption to separate households from firms, and model the stock of heat pumps explicitly to test whether the late savings are underestimated.
+
+% ---------------------------------------------------------------------------
+\appendix
+\section{Declaration of tools}
+\label{sec:tools}
+
+The following generative AI tool was used for this project.
+\begin{itemize}
+  \item \textbf{Claude (Anthropic)}, used through the Claude app. It drafted the code of all eight notebooks and of \texttt{helpers.py}, following the project plan and the modelling decisions discussed with the author. It drafted the explanatory text of the notebooks, the decision log and the README, helped to search and verify the literature, and drafted the text of this paper from the author's outline. Every use is recorded by date and file in \texttt{AI\_LOG.md} in the repository.
+\end{itemize}
+The author chose the research question and the data, discussed and approved the design and each modelling choice, ran and checked every notebook on Nuvolos, reviewed all results, figures and text, and is answerable for everything submitted. The methods follow the course lectures, and no code from the course, from other repositories or from other people was reused. The libraries pandas, NumPy, scikit-learn, TensorFlow, Keras, matplotlib, holidays and requests are used as intended and need no attribution. The repository is released under the MIT licence.
+
+\bibliographystyle{siamplain}
+\bibliography{references}
+
+\end{document}

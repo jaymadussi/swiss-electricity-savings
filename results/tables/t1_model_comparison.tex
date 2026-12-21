@@ -1,21 +1,21 @@
 \begin{table}[htbp]
 \centering
 \small
-\caption{Out-of-fold accuracy on 2015-2021, cross-validation by calendar year.}
+\caption{Out-of-fold accuracy on 2015--2021, with cross-validation by calendar year. The last column is the mean error on winter totals.}
 \label{tab:models}
-\begin{tabular}{lrrr}
+\begin{tabular}{@{}lrrr@{}}
 \hline
-Model & RMSE (GWh/day) & MAPE (\%) & winter-total error (\%) \\
+Model & RMSE (GWh/day) & MAPE (\%) & Winter total (\%) \\
 \hline
 M0 seasonal average & 8.16 & 3.88 & 0.04 \\
-M1 linear, first calendar & 4.38 & 2.07 & -0.09 \\
-M1 linear, refined calendar & 3.95 & 1.92 & -0.08 \\
-M2 = M1 + previous 7 days & 3.67 & 1.77 & -0.09 \\
-M2 with trend & 3.64 & 1.76 & -0.03 \\
-M3 LSTM (32 units, 3 seeds) & 4.59 & 1.86 & 0.01 \\
-M2 without 2020 & 3.02 & 1.51 & 0.18 \\
-M3 LSTM without 2020 & 2.85 & 1.45 & 0.13 \\
-M2 + M3 average without 2020 & 2.62 & 1.32 & 0.15 \\
+M1 linear, first calendar & 4.38 & 2.07 & $-$0.09 \\
+M1 linear, refined calendar & 3.95 & 1.92 & $-$0.08 \\
+M2 (M1 + previous 7 days) & 3.67 & 1.77 & $-$0.09 \\
+M2 with trend & 3.64 & 1.76 & $-$0.03 \\
+M3 LSTM (32 units) & 4.59 & 1.86 & 0.01 \\
+M2, without 2020 & 3.02 & 1.51 & 0.18 \\
+M3 LSTM, without 2020 & 2.85 & 1.45 & 0.13 \\
+Average of M2 and M3, without 2020 & 2.62 & 1.32 & 0.15 \\
 \hline
 \end{tabular}
 \end{table}

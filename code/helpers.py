@@ -8,6 +8,7 @@ See the paper's appendix and AI_LOG.md.
 from __future__ import annotations
 
 import hashlib
+import re
 import random
 from pathlib import Path
 
@@ -334,21 +335,38 @@ def set_plot_style() -> None:
     })
 
 
-def latex_table(df: pd.DataFrame, path: Path, caption: str, label: str, fmt: str = "{:.2f}") -> Path:
-    """Write a DataFrame as a plain LaTeX table (no extra package needed) for the paper."""
-    def cell(v):
-        if isinstance(v, (float, np.floating)):
-            return "--" if np.isnan(v) else fmt.format(v)
+def latex_table(df: pd.DataFrame, path: Path, caption: str, label: str, fmt="{:.2f}") -> Path:
+    """Write a DataFrame as a plain LaTeX table (no extra package needed) for the paper.
+
+    `fmt` is one format string for every number, or a dict {column: format} (columns not
+    listed use "{:.2f}"). Year ranges such as 2015-2021 get an en dash, and the symbols
+    %, ±, °C, _ and & are escaped for LaTeX.
+    """
+    def text(v):
+        s = str(v)
+        s = re.sub(r"(?<=\d)-(?=\d)", "--", s)
+        for a, b in [("%", r"\%"), ("_", r"\_"), ("&", r"\&"),
+                     ("±", r"$\pm$"), (" °C", r"\,$^\circ$C"), ("°C", r"$^\circ$C")]:
+            s = s.replace(a, b)
+        return s
+
+    def cell(v, col=None):
         if isinstance(v, (bool, np.bool_)):
             return "yes" if v else "no"
-        return str(v).replace("%", r"\%").replace("_", r"\_").replace("&", r"\&")
+        if isinstance(v, (float, np.floating, int, np.integer)):
+            if isinstance(v, (float, np.floating)) and np.isnan(v):
+                return "--"
+            f = fmt.get(col, "{:.2f}") if isinstance(fmt, dict) else fmt
+            return f.format(v).replace("-", "$-$", 1) if v < 0 else f.format(v)
+        return text(v)
+
     cols = [df.index.name or ""] + [str(c) for c in df.columns]
     lines = [r"\begin{table}[htbp]", r"\centering", r"\small",
              rf"\caption{{{caption}}}", rf"\label{{{label}}}",
-             r"\begin{tabular}{l" + "r" * df.shape[1] + "}", r"\hline",
-             " & ".join(cell(c) for c in cols) + r" \\", r"\hline"]
+             r"\begin{tabular}{@{}l" + "r" * df.shape[1] + "@{}}", r"\hline",
+             " & ".join(text(c) for c in cols) + r" \\", r"\hline"]
     for idx, row in df.iterrows():
-        lines.append(" & ".join([cell(idx)] + [cell(v) for v in row.values]) + r" \\")
+        lines.append(" & ".join([cell(idx)] + [cell(v, c) for c, v in row.items()]) + r" \\")
     lines += [r"\hline", r"\end{tabular}", r"\end{table}"]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n")
