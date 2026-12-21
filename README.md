@@ -21,16 +21,16 @@ The code runs in the course's Nuvolos workspace (Python 3.12) with no other reso
 
    | Notebook | What it does | Main output | Time on Nuvolos |
    | --- | --- | --- | --- |
-   | `01_get_data.ipynb` | Downloads raw data (optional, see below) and writes the extracts | `data/interim/` | under 1 min (5 min with downloads) |
-   | `02_clean.ipynb` | Cleans and builds the daily table | `data/processed/daily.csv` | _to fill_ |
-   | `03_pca_features.ipynb` | Temperature index (PCA) and features | `data/processed/features.csv` | _to fill_ |
-   | `04_linear_models.ipynb` | Baseline M0, linear models M1 and M2 | `results/` | _to fill_ |
-   | `05_lstm.ipynb` | LSTM (M3) | `results/` | _to fill_ |
-   | `06_gaussian_process.ipynb` | Gaussian process (M4) | `results/` | _to fill_ |
-   | `07_counterfactual_checks.ipynb` | Savings per winter, placebo tests, robustness | `results/` | _to fill_ |
-   | `08_figures_tables.ipynb` | Every figure and table in the paper | `figures/`, `results/tables/` | _to fill_ |
+   | `01_get_data.ipynb` | Downloads raw data (optional, see below) and writes the extracts | `data/interim/` | under 10 s (about 5 min with downloads) |
+   | `02_clean.ipynb` | Cleans and builds the daily table | `data/processed/daily.csv` | under 10 s |
+   | `03_pca_features.ipynb` | Temperature index (PCA) and features | `data/processed/features.csv` | under 10 s |
+   | `04_linear_models.ipynb` | Baseline M0, linear models M1 and M2 | `results/` | about 1.5 min |
+   | `05_lstm.ipynb` | LSTM (M3) | `results/` | about 11 min |
+   | `06_gaussian_process.ipynb` | Gaussian process (M4) | `results/` | about 30 s |
+   | `07_counterfactual_checks.ipynb` | Savings per winter, placebo tests, robustness | `results/` | under 10 s |
+   | `08_figures_tables.ipynb` | Every figure and table in the paper | `figures/`, `results/tables/` | under 10 s |
 
-   Total running time: _to fill_. Random seeds are fixed in `code/helpers.py`.
+   Total running time: about 14 minutes on Nuvolos (1 vCPU, 4 GB). Random seeds are fixed in `code/helpers.py`. Nuvolos is the reference platform: repeated runs there give identical results. On another computer, every result is the same except the LSTM, whose savings can move by about 0.2 points (decision 30 in `DECISIONS.md`).
 
 3. The figures in `figures/` and the numbers in `results/` are the ones in the paper.
 
